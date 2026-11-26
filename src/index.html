@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>WARTEG! — Juragan Warteg</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: #2b1a10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #wrap { line-height: 0; }
+      canvas {
+        display: block;
+        width: min(100vw, 56.756vh);
+        height: auto;
+        aspect-ratio: 420 / 740;
+        touch-action: none;
+        border-radius: 6px;
+        box-shadow: 0 12px 48px rgba(0,0,0,.55);
+        background: #FFF3D6;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap"><canvas id="game" width="420" height="740"></canvas></div>
+    <script>
+    "use strict";
+    /* ================= WARTEG! — Juragan Warteg ================= */
+    var W = 420, H = 740;
+    var canvas = document.getElementById('game');
+    var ctx = canvas.getContext('2d');
+
+    /* ---------- helpers ---------- */
+    function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+    function rnd(a, b) { return a + Math.random() * (b - a); }
+    function irnd(a, b) { return Math.floor(rnd(a, b + 1)); }
+    function fmt(n) {
+      var s = String(Math.round(n)), out = '';
+      while (s.length > 3) { out = '.' + s.slice(-3) + out; s = s.slice(0, -3); }
+      return 'Rp ' + s + out;
+    }
+    function fmtShort(n) {
+      if (n >= 1000) return 'Rp ' + Math.round(n / 1000) + 'rb';
+      return fmt(n);
+    }
+    function rr(x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+    function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+    function inRect(x, y, r) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
+
+    /* ---------- menu data (harga warteg 2026) ---------- */
+    var DISHES = [
+      { id: 'nasi',     name: 'Nasi Putih',     price: 6000,  key: '1' },
+      { id: 'ayam',     name: 'Ayam Goreng',    price: 10000, key: '2' },
+      { id: 'telor',    name: 'Telor Balado',   price: 6000,  key: '3' },
+      { id: 'orek',     name: 'Orek Tempe',     price: 6000,  key: '4' },
+      { id: 'sayur',    name: 'Sayur Singkong', price: 6000,  key: '5' },
+      { id: 'tongkol',  name: 'Tongkol Balado', price: 8000,  key: '6' },
+      { id: 'lele',     name: 'Lele Goreng',    price: 9000,  key: '7' },
+      { id: 'tahu',     name: 'Tahu Goreng',    price: 2500,  key: '8' },
+      { id: 'tempe',    name: 'Tempe Goreng',   price: 2500,  key: '9' },
+      { id: 'perkedel', name: 'Perkedel',       price: 3000,  key: '0' },
+      { id: 'kerupuk',  name: 'Kerupuk',        price: 2000,  key: null },
+      { id: 'esteh',    name: 'Es Teh Manis',   price: 5000,  key: null }
+    ];
+    var DISH = {};
+    DISHES.forEach(function (d) { DISH[d.id] = d; });
+    var SIDE_IDS = ['ayam', 'telor', 'orek', 'sayur', 'tongkol', 'lele', 'tahu', 'tempe', 'perkedel', 'kerupuk'];
+
+    var TYPES = [
+      { id: 'kuli',      name: 'Kuli',           patience: 26, min: 2, max: 2, skin: '#8D5524', shirt: '#EA580C', head: 'cap' },
+      { id: 'mahasiswa', name: 'Mahasiswa',      patience: 18, min: 1, max: 2, skin: '#F1C27D', shirt: '#2563EB', head: 'hair' },
+      { id: 'bapak',     name: 'Bapak-bapak',    patience: 34, min: 3, max: 4, skin: '#C68642', shirt: '#57534E', head: 'peci' },
+      { id: 'ibu',       name: 'Ibu-ibu Rewel',  patience: 20, min: 2, max: 3, skin: '#FFDBAC', shirt: '#DB2777', head: 'hijab' },
+      { id: 'sopir',     name: 'Sopir Angkot',   patience: 30, min: 3, max: 3, skin: '#A0663A', shirt: '#059669', head: 'band', teh: 0.7 }
+    ];
+
+    var DAY_TARGET = [0, 120000, 200000, 300000];
+    var DAY_SPAWN  = [0, 4.2, 3.6, 3.0];
+    var DAY_LEN = 75;
+
+    var UPGRADES = [
+      { id: 'kipas',  name: 'Kipas Angin',    price: 40000, desc: 'Kesabaran pelanggan habis 25% lebih lambat.' },
+      { id: 'kursi',  name: 'Kursi Tambahan', price: 60000, desc: 'Tambah 1 kursi, jadi 4 pelanggan bisa duduk.' },
+      { id: 'etalase', name: 'Etalase Kaca', price: 50000, desc: 'Uang tip dari pelanggan naik 1,25 kali lipat.' }
+    ];
+
+    /* ---------- state ---------- */
+    var G = {
+      state: 'MENU',           /* MENU | PLAYING | PAUSED | SHOP | GAME_OVER | WIN */
+      day: 1,
+      dayTime: DAY_LEN,
+      dayMoney: 0,
+      totalMoney: 0,
+      wallet: 0,
+      hearts: 3,
+      combo: 0,
+      maxCombo: 0,
+      served: 0,
+      leftAngry: 0,
+      customers: [],
+      selected: null,
+      spawnT: 1,
+      cardT: 0,
+      shakeT: 0,
+      ticketShakeT: 0,
+      msg: '',
+      msgT: 0,
+      overReason: '',
+      upgrades: { kipas: false, kursi: false, etalase: false },
+      high: 0,
+      muted: false,
+      time: 0
+    };
+    try { G.high = parseInt(localStorage.getItem('warteg-highscore') || '0', 10) || 0; } catch (e) { G.high = 0; }
+    function saveHigh() {
+      if (G.totalMoney > G.high) {
+        G.high = G.totalMoney;
+        try { localStorage.setItem('warteg-highscore', String(G.high)); } catch (e) {}
+      }
+    }
+
+    /* ---------- audio (WebAudio, synthesized) ---------- */
+    var AC = null;
+    function audio() {
+      if (!AC) {
+        try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
+      }
+      if (AC && AC.state === 'suspended') AC.resume();
+      return AC;
+    }
+    function tone(freq, dur, type, vol, delay, slideTo) {
+      if (G.muted) return;
+      var ac = audio(); if (!ac) return;
+      var t0 = ac.currentTime + (delay || 0);
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol || 0.15, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    }
+    var SFX = {
+      click: function () { tone(620, 0.06, 'triangle', 0.12); },
+      add:   function () { tone(440, 0.07, 'triangle', 0.12); tone(660, 0.07, 'triangle', 0.1, 0.05); },
+      ding:  function () { tone(880, 0.16, 'sine', 0.18); tone(1318, 0.28, 'sine', 0.16, 0.09); },
+      coin:  function () { tone(988, 0.07, 'square', 0.07); tone(1319, 0.09, 'square', 0.07, 0.06); tone(1568, 0.14, 'square', 0.06, 0.12); },
+      buzz:  function () { tone(150, 0.18, 'sawtooth', 0.12); tone(120, 0.18, 'sawtooth', 0.1, 0.03); },
+      sad:   function () { tone(392, 0.22, 'triangle', 0.16); tone(330, 0.22, 'triangle', 0.16, 0.18); tone(262, 0.4, 'triangle', 0.16, 0.36); },
+      buy:   function () { tone(523, 0.1, 'triangle', 0.14); tone(659, 0.1, 'triangle', 0.14, 0.08); tone(784, 0.18, 'triangle', 0.14, 0.16); }
+    };
+
+    /* ---------- particles (pooled) ---------- */
+    function makePool(n, factory) {
+      var arr = [];
+      for (var i = 0; i < n; i++) { var o = factory(); o.alive = false; arr.push(o); }
+      return arr;
+    }
+    var coins = makePool(60, function () { return { x: 0, y: 0, sx: 0, sy: 0, t: 0, dur: 0 }; });
+    var steams = makePool(40, function () { return { x: 0, y: 0, t: 0, dur: 0, r: 0 }; });
+    var texts = makePool(24, function () { return { x: 0, y: 0, t: 0, dur: 0, str: '', color: '#000', size: 16 }; });
+    function spawnCoin(x, y) {
+      for (var i = 0; i < coins.length; i++) if (!coins[i].alive) {
+        var c = coins[i];
+        c.alive = true; c.sx = x + rnd(-14, 14); c.sy = y + rnd(-8, 8);
+        c.x = c.sx; c.y = c.sy; c.t = 0; c.dur = rnd(0.55, 0.8);
+        return;
+      }
+    }
+    function spawnSteam(x, y) {
+      for (var i = 0; i < steams.length; i++) if (!steams[i].alive) {
+        var s = steams[i];
+        s.alive = true; s.x = x + rnd(-8, 8); s.y = y; s.t = 0; s.dur = rnd(1.2, 2); s.r = rnd(4, 8);
+        return;
+      }
+    }
+    function spawnText(x, y, str, color, size) {
+      for (var i = 0; i < texts.length; i++) if (!texts[i].alive) {
+        var t = texts[i];
+        t.alive = true; t.x = x; t.y = y; t.t = 0; t.dur = 1.15; t.str = str; t.color = color; t.size = size || 16;
+        return;
+      }
+    }
+    function showMsg(str) { G.msg = str; G.msgT = 2.2; }
+
+    /* ---------- layout ---------- */
+    var L = {
+      hudH: 48,
+      barY: 52, barH: 10,
+      chairY: 268,          /* seat line */
+      headY: 218,
+      counterY: 300, counterH: 26,
+      etaY: 340, etaH: 196,
+      railY: 544
+    };
+    function chairCount() { return G.upgrades.kursi ? 4 : 3; }
+    function chairX(i) {
+      var n = chairCount();
+      if (n === 3) return [76, 210, 344][i];
+      return [56, 152, 268, 364][i];
+    }
+    function cellRect(i) {
+      var col = i % 4, row = Math.floor(i / 4);
+      return { x: 10 + col * 101, y: L.etaY + 26 + row * 56, w: 95, h: 52 };
+    }
+    var BTN = {
+      pause: { x: 330, y: 6, w: 40, h: 36 },
+      mute:  { x: 374, y: 6, w: 40, h: 36 },
+      antar: { x: 296, y: 664, w: 114, h: 62 }
+    };
+
+    /* ---------- game flow ---------- */
+    function resetRun() {
+      G.day = 1; G.totalMoney = 0; G.wallet = 0;
+      G.combo = 0; G.maxCombo = 0; G.served = 0; G.leftAngry = 0;
+      G.upgrades = { kipas: false, kursi: false, etalase: false };
+      G.overReason = '';
+    }
+    function startDay(day) {
+      G.day = day;
+      G.dayTime = DAY_LEN;
+      G.dayMoney = 0;
+      G.hearts = 3;
+      G.combo = 0;
+      G.customers = [];
+      G.selected = null;
+      G.spawnT = 1.1;
+      G.cardT = 1.8;
+      G.msg = ''; G.msgT = 0;
+      G.state = 'PLAYING';
+    }
+    function endDay() {
+      saveHigh();
+      if (G.dayMoney >= DAY_TARGET[G.day]) {
+        if (G.day === 3) { G.state = 'WIN'; }
+        else { G.state = 'SHOP'; SFX.buy(); }
+      } else {
+        G.overReason = 'target';
+        G.state = 'GAME_OVER';
+        SFX.sad();
+      }
+    }
+    function gameOver(reason) {
+      saveHigh();
+      G.overReason = reason;
+      G.state = 'GAME_OVER';
+    }
+
+    /* ---------- customers ---------- */
+    function makeOrder(type) {
+      var pool = SIDE_IDS.slice(), order = ['nasi'], n = irnd(type.min, type.max);
+      for (var i = 0; i < n && pool.length; i++) {
+        var k = Math.floor(Math.random() * pool.length);
+        order.push(pool.splice(k, 1)[0]);
+      }
+      if (type.teh && Math.random() < type.teh) order.push('esteh');
+      return order;
+    }
+    function freeChair() {
+      var used = {};
+      G.customers.forEach(function (c) { if (c.state !== 'leave') used[c.chair] = true; });
+      for (var i = 0; i < chairCount(); i++) if (!used[i]) return i;
+      return -1;
+    }
+    function spawnCustomer() {
+      var chair = freeChair();
+      if (chair < 0) return;
+      var type = TYPES[Math.floor(Math.random() * TYPES.length)];
+      var fromLeft = Math.random() < 0.5;
+      G.customers.push({
+        type: type, chair: chair,
+        x: fromLeft ? -46 : W + 46,
+        tx: chairX(chair),
+        state: 'walk',
+        patience: type.patience, maxPatience: type.patience,
+        order: makeOrder(type),
+        tray: [],
+        happy: false,
+        bob: rnd(0, 6)
+      });
+    }
+    function orderPrice(order) {
+      var s = 0;
+      order.forEach(function (id) { s += DISH[id].price; });
+      return s;
+    }
+    function trayMatches(c) {
+      if (c.tray.length !== c.order.length) return false;
+      var a = c.tray.slice().sort(), b = c.order.slice().sort();
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    }
+    function selectCustomer(c) {
+      G.selected = c;
+      SFX.click();
+    }
+    function serveCustomer(c) {
+      var price = orderPrice(c.order);
+      var frac = clamp(c.patience / c.maxPatience, 0, 1);
+      var tip = Math.round((0.2 * price * frac * (G.upgrades.etalase ? 1.25 : 1)) / 500) * 500;
+      G.combo++;
+      if (G.combo > G.maxCombo) G.maxCombo = G.combo;
+      var bonus = G.combo >= 3 ? Math.round((0.1 * price) / 500) * 500 : 0;
+      var total = price + tip + bonus;
+      G.dayMoney += total; G.totalMoney += total; G.wallet += total;
+      G.served++;
+      for (var i = 0; i < 9; i++) spawnCoin(chairX(c.chair), L.headY - 10);
+      spawnText(chairX(c.chair), L.headY - 78, '+' + fmt(total), '#B45309', 17);
+      if (frac > 0.75) spawnText(chairX(c.chair), L.headY - 102, 'MANTAP!', '#1E7A4C', 15);
+      if (G.combo >= 3) spawnText(chairX(c.chair), L.headY - 124, 'KOMBO x' + G.combo, '#C2410C', 14);
+      SFX.ding(); SFX.coin();
+      c.state = 'leave'; c.happy = true;
+      if (G.selected === c) G.selected = null;
+    }
+    function angryLeave(c) {
+      c.state = 'leave'; c.happy = false;
+      if (G.selected === c) G.selected = null;
+      G.combo = 0;
+      G.leftAngry++;
+      G.hearts--;
+      G.shakeT = 0.45;
+      spawnText(chairX(c.chair), L.headY - 84, 'KABUR!', '#DC2626', 20);
+      showMsg('Waduh, kabur tuh pelanggan!');
+      SFX.sad();
+      if (G.hearts <= 0) gameOver('hearts');
+    }
+    function addDish(id) {
+      var c = G.selected;
+      if (!c || c.state !== 'seated') {
+        /* pilih pelanggan yang paling lama menunggu */
+        var best = null;
+        G.customers.forEach(function (cu) {
+          if (cu.state === 'seated' && (!best || cu.patience < best.patience)) best = cu;
+        });
+        if (best) { G.selected = best; c = best; }
+      }
+      if (!c) { SFX.buzz(); showMsg('Belum ada pelanggan yang duduk.'); return; }
+      if (c.tray.length >= 8) { SFX.buzz(); showMsg('Nampan sudah penuh!'); return; }
+      c.tray.push(id);
+      SFX.add();
+    }
+    function tryServeSelected() {
+      var c = G.selected;
+      if (!c || c.state !== 'seated') return;
+      if (trayMatches(c)) serveCustomer(c);
+      else { G.ticketShakeT = 0.4; SFX.buzz(); showMsg('Belum pas! Cek lagi pesanannya.'); }
+    }
+
+    /* ---------- update ---------- */
+    function update(dt) {
+      G.time += dt;
+      if (G.msgT > 0) G.msgT -= dt;
+      if (G.shakeT > 0) G.shakeT -= dt;
+      if (G.ticketShakeT > 0) G.ticketShakeT -= dt;
+      /* particles always animate */
+      coins.forEach(function (c) {
+        if (!c.alive) return;
+        c.t += dt;
+        var k = clamp(c.t / c.dur, 0, 1), e = k * k;
+        c.x = c.sx + (196 - c.sx) * e;
+        c.y = c.sy + (22 - c.sy) * e - Math.sin(k * Math.PI) * 46;
+        if (k >= 1) c.alive = false;
+      });
+      steams.forEach(function (s) {
+        if (!s.alive) return;
+        s.t += dt;
+        if (s.t >= s.dur) s.alive = false;
+      });
+      texts.forEach(function (t) {
+        if (!t.alive) return;
+        t.t += dt; t.y -= 26 * dt;
+        if (t.t >= t.dur) t.alive = false;
+      });
+
+      if (G.state !== 'PLAYING') return;
+      if (G.cardT > 0) { G.cardT -= dt; return; }
+
+      G.dayTime -= dt;
+      if (G.dayTime <= 0) { G.dayTime = 0; endDay(); return; }
+
+      /* spawn */
+      G.spawnT -= dt;
+      if (G.spawnT <= 0) {
+        spawnCustomer();
+        G.spawnT = DAY_SPAWN[G.day] * rnd(0.7, 1.3);
+      }
+      /* steam from etalase */
+      if (Math.random() < dt * 6) {
+        var cell = cellRect(irnd(0, 10));
+        spawnSteam(cell.x + cell.w / 2, cell.y + 16);
+      }
+
+      var drain = G.upgrades.kipas ? 0.75 : 1;
+      for (var i = G.customers.length - 1; i >= 0; i--) {
+        var c = G.customers[i];
+        if (c.state === 'walk') {
+          var dir = c.tx > c.x ? 1 : -1;
+          c.x += dir * 150 * dt;
+          if ((dir > 0 && c.x >= c.tx) || (dir < 0 && c.x <= c.tx)) { c.x = c.tx; c.state = 'seated'; }
+        } else if (c.state === 'seated') {
+          c.patience -= dt * drain;
+          if (c.patience <= 0) { c.patience = 0; angryLeave(c); if (G.state !== 'PLAYING') return; }
+        } else if (c.state === 'leave') {
+          var out = c.chair < chairCount() / 2 ? -60 : W + 60;
+          c.x += (out > c.x ? 1 : -1) * 175 * dt;
+          if (c.x < -70 || c.x > W + 70) G.customers.splice(i, 1);
+        }
+      }
+    }
+
+    /* ---------- dish icons (procedural) ---------- */
+    function drawDishIcon(id, cx, cy, r) {
+      if (id === 'esteh') {
+        /* gelas es teh */
+        ctx.fillStyle = '#FDE68A';
+        ctx.strokeStyle = '#B45309'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.62, cy - r * 0.8);
+        ctx.lineTo(cx + r * 0.62, cy - r * 0.8);
+        ctx.lineTo(cx + r * 0.45, cy + r * 0.85);
+        ctx.lineTo(cx - r * 0.45, cy + r * 0.85);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.55, cy - r * 0.35);
+        ctx.lineTo(cx + r * 0.55, cy - r * 0.35);
+        ctx.lineTo(cx + r * 0.45, cy + r * 0.85);
+        ctx.lineTo(cx - r * 0.45, cy + r * 0.85);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.75)';
+        ctx.fillRect(cx - r * 0.3, cy - r * 0.1, r * 0.28, r * 0.28);
+        ctx.fillRect(cx + r * 0.08, cy + r * 0.25, r * 0.24, r * 0.24);
+        ctx.strokeStyle = '#DC2626'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(cx + r * 0.15, cy - r * 0.15); ctx.lineTo(cx + r * 0.55, cy - r * 1.15); ctx.stroke();
+        return;
+      }
+      /* piring */
+      ctx.fillStyle = '#FFFFFF'; circle(cx, cy, r); ctx.fill();
+      ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1.4; circle(cx, cy, r); ctx.stroke();
+      ctx.fillStyle = '#F1F5F9'; circle(cx, cy, r * 0.72); ctx.fill();
+      var u = r / 14;
+      if (id === 'nasi') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath(); ctx.ellipse(cx, cy + 2 * u, 10 * u, 6.5 * u, 0, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#FEF3C7'; circle(cx, cy - 4 * u, 2.2 * u); ctx.fill();
+      } else if (id === 'ayam') {
+        ctx.fillStyle = '#B45309';
+        ctx.beginPath(); ctx.ellipse(cx - 1 * u, cy + 1 * u, 8.5 * u, 6 * u, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath(); ctx.ellipse(cx - 3 * u, cy - 1 * u, 5 * u, 3.4 * u, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#F5F5F4'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(cx + 4 * u, cy + 4 * u); ctx.lineTo(cx + 9 * u, cy + 9 * u); ctx.stroke();
+        ctx.fillStyle = '#F5F5F4'; circle(cx + 9.5 * u, cy + 9.5 * u, 2.2 * u); ctx.fill();
+      } else if (id === 'telor') {
+        ctx.fillStyle = '#DC2626'; circle(cx, cy, 8.6 * u); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; circle(cx, cy, 6.4 * u); ctx.fill();
+        ctx.fillStyle = '#F59E0B'; circle(cx, cy, 3.6 * u); ctx.fill();
+        ctx.fillStyle = '#EF4444';
+        circle(cx - 6 * u, cy - 5 * u, 1.8 * u); ctx.fill();
+        circle(cx + 6.4 * u, cy + 4 * u, 1.6 * u); ctx.fill();
+      } else if (id === 'orek') {
+        ctx.fillStyle = '#92400E';
+        [[-5, -3], [2, -5], [6, 1], [-2, 2], [-7, 4], [4, 6], [0, -1]].forEach(function (p) {
+          ctx.fillRect(cx + p[0] * u - 2.4 * u, cy + p[1] * u - 1.7 * u, 4.8 * u, 3.4 * u);
+        });
+        ctx.fillStyle = '#B45309';
+        [[-4, 0], [5, -3], [1, 5]].forEach(function (p) {
+          ctx.fillRect(cx + p[0] * u - 2 * u, cy + p[1] * u - 1.4 * u, 4 * u, 2.8 * u);
+        });
+      } else if (id === 'sayur') {
+        ctx.fillStyle = '#16A34A';
+        [[-5, -2, -0.6], [4, -4, 0.5], [0, 3, 0.2], [-6, 4, 0.9], [6, 3, -0.4]].forEach(function (p) {
+          ctx.beginPath(); ctx.ellipse(cx + p[0] * u, cy + p[1] * u, 5 * u, 2.6 * u, p[2], 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath(); ctx.ellipse(cx, cy - 1 * u, 5.4 * u, 2.8 * u, 0.3, 0, Math.PI * 2); ctx.fill();
+      } else if (id === 'tongkol') {
+        ctx.fillStyle = '#991B1B';
+        ctx.beginPath(); ctx.ellipse(cx - 1 * u, cy, 9 * u, 4.6 * u, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx + 7 * u, cy); ctx.lineTo(cx + 12 * u, cy - 4.4 * u); ctx.lineTo(cx + 12 * u, cy + 4.4 * u);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#FCA5A5'; circle(cx - 5.4 * u, cy - 1 * u, 1.4 * u); ctx.fill();
+        ctx.fillStyle = '#EF4444'; circle(cx + 2 * u, cy + 3.4 * u, 1.8 * u); ctx.fill();
+      } else if (id === 'lele') {
+        ctx.fillStyle = '#78350F';
+        ctx.beginPath(); ctx.ellipse(cx - 1 * u, cy + 1 * u, 10 * u, 3.8 * u, 0.25, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx + 8 * u, cy - 2 * u); ctx.lineTo(cx + 12.4 * u, cy - 6 * u); ctx.lineTo(cx + 12 * u, cy + 2 * u);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#78350F'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(cx - 9 * u, cy + 3 * u); ctx.quadraticCurveTo(cx - 13 * u, cy + 6 * u, cx - 12 * u, cy + 9 * u); ctx.stroke();
+        ctx.fillStyle = '#FDE68A'; circle(cx - 6 * u, cy - 0.6 * u, 1.2 * u); ctx.fill();
+      } else if (id === 'tahu') {
+        ctx.fillStyle = '#F59E0B';
+        [[-6, -4], [3, -5], [-2, 3], [6, 4]].forEach(function (p) {
+          ctx.save(); ctx.translate(cx + p[0] * u, cy + p[1] * u); ctx.rotate(0.3);
+          ctx.fillRect(-3.6 * u, -3.6 * u, 7.2 * u, 7.2 * u); ctx.restore();
+        });
+        ctx.fillStyle = '#FBBF24';
+        ctx.save(); ctx.translate(cx - 2 * u, cy - 1 * u); ctx.rotate(0.3); ctx.fillRect(-3 * u, -3 * u, 6 * u, 6 * u); ctx.restore();
+      } else if (id === 'tempe') {
+        ctx.fillStyle = '#A16207';
+        [[-6, -1, 0.2], [4, -4, -0.15], [1, 5, 0.1]].forEach(function (p) {
+          ctx.save(); ctx.translate(cx + p[0] * u, cy + p[1] * u); ctx.rotate(p[2]);
+          ctx.fillRect(-5 * u, -3 * u, 10 * u, 6 * u); ctx.restore();
+        });
+        ctx.fillStyle = '#CA8A04';
+        ctx.save(); ctx.translate(cx - 1 * u, cy, 0); ctx.fillRect(-4 * u, -2.2 * u, 8 * u, 4.4 * u); ctx.restore();
+      } else if (id === 'perkedel') {
+        ctx.fillStyle = '#92400E';
+        [[-5, -3], [5, -2], [0, 5]].forEach(function (p) { circle(cx + p[0] * u, cy + p[1] * u, 4.6 * u); ctx.fill(); });
+        ctx.fillStyle = '#B45309';
+        [[-5, -3], [5, -2], [0, 5]].forEach(function (p) { circle(cx + p[0] * u - u, cy + p[1] * u - u, 2.4 * u); ctx.fill(); });
+      } else if (id === 'kerupuk') {
+        ctx.fillStyle = '#FFF7ED';
+        ctx.beginPath();
+        for (var a = 0; a < Math.PI * 2; a += Math.PI / 7) {
+          var rad = (a % (Math.PI / 3.5) < Math.PI / 7) ? 10 * u : 8.4 * u;
+          var px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+          if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#F9A8D4'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = '#FDE68A'; circle(cx, cy, 2 * u); ctx.fill();
+      }
+    }
+
+    /* ---------- customers (procedural faces) ---------- */
+    function drawCustomer(c) {
+      var t = c.type;
+      var cx = c.x;
+      var bobY = (c.state === 'walk') ? Math.abs(Math.sin(G.time * 10 + c.bob)) * 3 : Math.sin(G.time * 2 + c.bob) * 1.2;
+      var headY = L.headY - bobY;
+      var frac = c.maxPatience ? c.patience / c.maxPatience : 1;
+      var mood = c.state === 'leave' ? (c.happy ? 2 : 0) : (frac > 0.5 ? 2 : (frac > 0.25 ? 1 : 0));
+      /* kursi */
+      ctx.fillStyle = '#A16207';
+      rr(cx - 30, L.chairY - 44, 8, 52, 3); ctx.fill();
+      rr(cx + 22, L.chairY - 44, 8, 52, 3); ctx.fill();
+      ctx.fillStyle = '#8B5E34';
+      rr(cx - 34, L.chairY - 6, 68, 10, 4); ctx.fill();
+      rr(cx - 34, L.chairY + 4, 8, 26, 3); ctx.fill();
+      rr(cx + 26, L.chairY + 4, 8, 26, 3); ctx.fill();
+      /* badan */
+      ctx.fillStyle = t.shirt;
+      rr(cx - 26, headY + 26, 52, 52, 12); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.12)';
+      rr(cx - 26, headY + 26, 52, 10, 5); ctx.fill();
+      /* hijab di belakang kepala */
+      if (t.head === 'hijab') {
+        ctx.fillStyle = '#F472B6';
+        circle(cx, headY + 2, 27); ctx.fill();
+        rr(cx - 27, headY + 2, 54, 30, 10); ctx.fill();
+      }
+      /* kepala */
+      ctx.fillStyle = t.skin;
+      circle(cx, headY, 22); ctx.fill();
+      /* rambut / topi */
+      if (t.head === 'hair') {
+        ctx.fillStyle = '#292524';
+        ctx.beginPath(); ctx.arc(cx, headY - 3, 22, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx - 8, headY - 16, 9, 6, -0.4, 0, Math.PI * 2); ctx.fill();
+      } else if (t.head === 'cap') {
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath(); ctx.arc(cx, headY - 4, 22, Math.PI, Math.PI * 2); ctx.fill();
+        rr(cx - 24, headY - 7, 48, 5, 2); ctx.fill();
+        ctx.fillStyle = '#991B1B'; rr(cx + 8, headY - 7, 26, 5, 2); ctx.fill();
+      } else if (t.head === 'peci') {
+        ctx.fillStyle = '#1C1917';
+        rr(cx - 17, headY - 30, 34, 17, 5); ctx.fill();
+      } else if (t.head === 'band') {
+        ctx.fillStyle = '#FACC15';
+        rr(cx - 22, headY - 15, 44, 8, 3); ctx.fill();
+      }
+      /* kacamata mahasiswa */
+      if (t.id === 'mahasiswa') {
+        ctx.strokeStyle = '#1C1917'; ctx.lineWidth = 1.8;
+        circle(cx - 9, headY + 1, 6.5); ctx.stroke();
+        circle(cx + 9, headY + 1, 6.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx - 2.5, headY + 1); ctx.lineTo(cx + 2.5, headY + 1); ctx.stroke();
+      }
+      /* mata */
+      ctx.fillStyle = '#1C1917';
+      if (!(t.id === 'mahasiswa')) {
+        circle(cx - 8, headY + 1, 2.3); ctx.fill();
+        circle(cx + 8, headY + 1, 2.3); ctx.fill();
+      }
+      /* alis + mulut sesuai mood */
+      ctx.strokeStyle = '#1C1917'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      if (mood === 0) {
+        ctx.beginPath(); ctx.moveTo(cx - 13, headY - 8); ctx.lineTo(cx - 4, headY - 4); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + 13, headY - 8); ctx.lineTo(cx + 4, headY - 4); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, headY + 17, 6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+        ctx.font = '800 15px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('!', cx + 30, headY - 14);
+      } else if (mood === 1) {
+        ctx.beginPath(); ctx.moveTo(cx - 6, headY + 13); ctx.lineTo(cx + 6, headY + 13); ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath(); ctx.ellipse(cx + 24, headY + 6, 3, 5, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(cx, headY + 6, 8, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+      /* label nama kecil di badan */
+      ctx.font = '700 10px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.fillText(t.name, cx, headY + 70);
+    }
+
+    function drawBubble(c) {
+      if (c.state !== 'seated') return;
+      var n = c.order.length;
+      var bw = n * 27 + 14, bh = 40;
+      var bx = clamp(c.x - bw / 2, 4, W - bw - 4), by = L.headY - 118;
+      ctx.fillStyle = '#FFFFFF';
+      rr(bx, by, bw, bh, 9); ctx.fill();
+      ctx.strokeStyle = '#D6C08A'; ctx.lineWidth = 1.5; rr(bx, by, bw, bh, 9); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(c.x - 6, by + bh - 1); ctx.lineTo(c.x + 6, by + bh - 1); ctx.lineTo(c.x, by + bh + 8);
+      ctx.closePath(); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      for (var i = 0; i < n; i++) drawDishIcon(c.order[i], bx + 20 + i * 27, by + 20, 11.5);
+      /* patience bar */
+      var frac = clamp(c.patience / c.maxPatience, 0, 1);
+      ctx.fillStyle = '#E7E5E4'; rr(bx, by + bh + 12, bw, 7, 3.5); ctx.fill();
+      ctx.fillStyle = frac > 0.5 ? '#22C55E' : (frac > 0.25 ? '#F59E0B' : '#EF4444');
+      if (frac > 0.01) { rr(bx, by + bh + 12, bw * frac, 7, 3.5); ctx.fill(); }
+      if (G.selected === c) {
+        ctx.strokeStyle = '#F97316'; ctx.lineWidth = 2.5;
+        rr(bx - 3, by - 3, bw + 6, bh + 6, 11); ctx.stroke();
+      }
+    }
+
+    /* ---------- scene ---------- */
+    function drawHeart(x, y, s, filled) {
+      ctx.fillStyle = filled ? '#EF4444' : '#D6C08A';
+      ctx.beginPath();
+      ctx.moveTo(x, y + s * 0.9);
+      ctx.bezierCurveTo(x - s * 1.15, y + s * 0.15, x - s * 0.55, y - s * 0.85, x, y - s * 0.25);
+      ctx.bezierCurveTo(x + s * 0.55, y - s * 0.85, x + s * 1.15, y + s * 0.15, x, y + s * 0.9);
+      ctx.fill();
+    }
+    function drawSpeaker(x, y, muted) {
+      ctx.fillStyle = '#FFF7ED';
+      ctx.beginPath();
+      ctx.moveTo(x - 9, y - 4); ctx.lineTo(x - 4, y - 4); ctx.lineTo(x + 2, y - 10);
+      ctx.lineTo(x + 2, y + 10); ctx.lineTo(x - 4, y + 4); ctx.lineTo(x - 9, y + 4);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#FFF7ED'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      if (muted) {
+        ctx.beginPath(); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x + 14, y + 6); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x + 14, y - 6); ctx.lineTo(x + 6, y + 6); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x + 4, y, 6, -0.9, 0.9); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x + 4, y, 10, -0.9, 0.9); ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+    }
+    function drawHUD() {
+      ctx.fillStyle = '#7C2D12';
+      ctx.fillRect(0, 0, W, L.hudH);
+      ctx.fillStyle = '#FFF7ED';
+      ctx.font = '800 17px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('HARI ' + G.day, 10, 30);
+      ctx.font = '800 16px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillText(fmt(G.dayMoney), 168, 30);
+      if (G.combo >= 2) {
+        ctx.font = '800 12px "Baloo 2", sans-serif'; ctx.fillStyle = '#FDBA74';
+        ctx.fillText('KOMBO x' + G.combo, 168, 44);
+      }
+      for (var i = 0; i < 3; i++) drawHeart(262 + i * 21, 24, 9, i < G.hearts);
+      /* tombol pause */
+      ctx.fillStyle = '#9A3412'; rr(BTN.pause.x, BTN.pause.y, BTN.pause.w, BTN.pause.h, 8); ctx.fill();
+      ctx.fillStyle = '#FFF7ED';
+      ctx.fillRect(BTN.pause.x + 13, BTN.pause.y + 10, 5, 16);
+      ctx.fillRect(BTN.pause.x + 22, BTN.pause.y + 10, 5, 16);
+      /* tombol mute */
+      ctx.fillStyle = '#9A3412'; rr(BTN.mute.x, BTN.mute.y, BTN.mute.w, BTN.mute.h, 8); ctx.fill();
+      drawSpeaker(BTN.mute.x + 20, BTN.mute.y + 18, G.muted);
+      /* progress bar hari */
+      ctx.fillStyle = '#E7D9B4'; ctx.fillRect(0, L.barY, W, L.barH + 14);
+      ctx.fillStyle = '#D6C08A'; rr(10, L.barY + 3, 250, L.barH, 5); ctx.fill();
+      ctx.fillStyle = '#F97316';
+      var pw = 250 * clamp(1 - G.dayTime / DAY_LEN, 0, 1);
+      if (pw > 2) { rr(10, L.barY + 3, pw, L.barH, 5); ctx.fill(); }
+      ctx.font = '700 12px "Baloo 2", sans-serif'; ctx.textAlign = 'right';
+      ctx.fillStyle = '#7C2D12';
+      ctx.fillText('Target ' + fmt(DAY_TARGET[G.day]) + '  •  ' + Math.ceil(G.dayTime) + ' dtk', W - 10, L.barY + 13);
+    }
+    function drawWall() {
+      ctx.fillStyle = '#FFF3D6';
+      ctx.fillRect(0, L.hudH, W, L.counterY - L.hudH);
+      /* papan nama */
+      ctx.fillStyle = '#1E7A4C'; rr(14, 84, 128, 42, 7); ctx.fill();
+      ctx.fillStyle = '#FFF7ED'; ctx.font = '800 19px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('WARTEG', 78, 103);
+      ctx.font = '600 10px "Baloo 2", sans-serif'; ctx.fillStyle = '#BBF7D0';
+      ctx.fillText('BAHAGIA • SEJAK 1998', 78, 119);
+      /* spanduk promo */
+      ctx.fillStyle = '#F97316'; rr(152, 88, 118, 34, 6); ctx.fill();
+      ctx.fillStyle = '#FFF7ED'; ctx.font = '700 11.5px "Baloo 2", sans-serif';
+      ctx.fillText('SAMBAL GRATIS!', 211, 103);
+      ctx.font = '600 10px "Baloo 2", sans-serif';
+      ctx.fillText('ambil sepuasnya', 211, 117);
+      /* jam dinding — jarum bergerak mengikuti sisa hari */
+      var jx = 372, jy = 106;
+      ctx.fillStyle = '#FFFFFF'; circle(jx, jy, 24); ctx.fill();
+      ctx.strokeStyle = '#8B5E34'; ctx.lineWidth = 3.5; circle(jx, jy, 24); ctx.stroke();
+      var ang = (1 - G.dayTime / DAY_LEN) * Math.PI * 2 - Math.PI / 2;
+      ctx.strokeStyle = '#1C1917'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(jx, jy); ctx.lineTo(jx + Math.cos(ang) * 16, jy + Math.sin(ang) * 16); ctx.stroke();
+      var ang2 = ang * 0.25;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(jx, jy); ctx.lineTo(jx + Math.cos(ang2) * 10, jy + Math.sin(ang2) * 10); ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = '#DC2626'; circle(jx, jy, 3); ctx.fill();
+      /* lantai tempat kursi */
+      ctx.fillStyle = '#FDE9BE'; ctx.fillRect(0, 236, W, L.counterY - 236);
+      ctx.fillStyle = '#F5D894'; ctx.fillRect(0, 236, W, 4);
+    }
+    function drawCounterAndEtalase() {
+      /* meja kayu */
+      ctx.fillStyle = '#8B5E34'; ctx.fillRect(0, L.counterY, W, L.counterH);
+      ctx.fillStyle = '#6D4525'; ctx.fillRect(0, L.counterY, W, 5);
+      ctx.fillStyle = 'rgba(0,0,0,.15)';
+      for (var gx = 30; gx < W; gx += 64) ctx.fillRect(gx, L.counterY + 10, 40, 3);
+      /* etalase */
+      ctx.fillStyle = '#1E7A4C'; ctx.fillRect(0, L.etaY, W, L.etaH);
+      ctx.fillStyle = '#14532D'; ctx.fillRect(0, L.etaY, W, 24);
+      ctx.fillStyle = '#ECFDF5'; ctx.font = '800 14px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('ETALASE — ketuk lauk untuk menaruh di nampan', 10, L.etaY + 17);
+      /* uap */
+      steams.forEach(function (s) {
+        if (!s.alive) return;
+        var k = s.t / s.dur;
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.35 * (1 - k)).toFixed(3) + ')';
+        circle(s.x + Math.sin(s.t * 3) * 4, s.y - k * 30, s.r + k * 6); ctx.fill();
+      });
+      for (var i = 0; i < DISHES.length; i++) {
+        var r = cellRect(i), d = DISHES[i];
+        ctx.fillStyle = '#FFF7ED'; rr(r.x, r.y, r.w, r.h, 8); ctx.fill();
+        ctx.strokeStyle = '#BBF7D0'; ctx.lineWidth = 1.2; rr(r.x, r.y, r.w, r.h, 8); ctx.stroke();
+        ctx.fillStyle = '#44403C'; ctx.textAlign = 'left';
+        var fs = 10.5;
+        ctx.font = '700 ' + fs + 'px "Baloo 2", sans-serif';
+        while (ctx.measureText(d.name).width > 62 && fs > 8) { fs -= 0.5; ctx.font = '700 ' + fs + 'px "Baloo 2", sans-serif'; }
+        ctx.fillText(d.name, r.x + 6, r.y + 14);
+        drawDishIcon(d.id, r.x + 19, r.y + 35, 12.5);
+        ctx.fillStyle = '#B45309'; ctx.font = '800 11.5px "Baloo 2", sans-serif';
+        ctx.fillText(fmtShort(d.price), r.x + 37, r.y + 40);
+        if (d.key) {
+          ctx.fillStyle = '#E7E5E4'; rr(r.x + r.w - 17, r.y + 3, 14, 14, 4); ctx.fill();
+          ctx.fillStyle = '#57534E'; ctx.font = '800 10px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(d.key, r.x + r.w - 10, r.y + 14);
+        }
+      }
+    }
+    function drawRail() {
+      ctx.fillStyle = '#292524'; ctx.fillRect(0, L.railY, W, H - L.railY);
+      var c = (G.selected && G.selected.state !== 'leave') ? G.selected : null;
+      var shX = G.ticketShakeT > 0 ? Math.sin(G.time * 60) * 5 * G.ticketShakeT : 0;
+      ctx.save(); ctx.translate(shX, 0);
+      ctx.fillStyle = '#44403C'; rr(10, L.railY + 8, 272, 78, 9); ctx.fill();
+      if (c) {
+        ctx.fillStyle = '#FDE68A'; ctx.font = '800 13px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('Pesanan: ' + c.type.name, 20, L.railY + 27);
+        ctx.fillStyle = '#A8A29E'; ctx.font = '600 10.5px "Baloo 2", sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText('+ sambal gratis', 272, L.railY + 27);
+        /* ikon pesanan, centang hijau kalau sudah ada di nampan */
+        var counts = {};
+        c.tray.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; });
+        var need = {};
+        c.order.forEach(function (id, idx) {
+          need[id] = (need[id] || 0) + 1;
+          var ix = 30 + idx * 33, iy = L.railY + 58;
+          drawDishIcon(id, ix, iy, 13);
+          if ((counts[id] || 0) >= need[id]) {
+            ctx.fillStyle = '#22C55E'; circle(ix + 10, iy - 10, 7); ctx.fill();
+            ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(ix + 6.5, iy - 10); ctx.lineTo(ix + 9, iy - 7.5); ctx.lineTo(ix + 13.5, iy - 13); ctx.stroke();
+            ctx.lineCap = 'butt';
+          }
+        });
+        ctx.fillStyle = '#E7E5E4'; ctx.font = '700 12px "Baloo 2", sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText(fmt(orderPrice(c.order)), 272, L.railY + 62);
+      } else {
+        ctx.fillStyle = '#D6D3D1'; ctx.font = '700 13.5px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('Ketuk pelanggan untuk lihat pesanan.', 20, L.railY + 36);
+        ctx.fillStyle = '#A8A29E'; ctx.font = '600 12px "Baloo 2", sans-serif';
+        ctx.fillText('Lalu susun lauknya di nampan sampai pas.', 20, L.railY + 58);
+      }
+      ctx.restore();
+      /* nampan */
+      ctx.fillStyle = '#57534E'; rr(10, L.railY + 94, 272, 52, 9); ctx.fill();
+      ctx.fillStyle = '#A8A29E'; ctx.font = '700 11px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('NAMPAN — ketuk lauk untuk membuang', 18, L.railY + 109);
+      if (c && c.tray.length) {
+        c.tray.forEach(function (id, idx) {
+          drawDishIcon(id, 34 + idx * 33, L.railY + 129, 13.5);
+        });
+      } else {
+        ctx.fillStyle = '#78716C'; ctx.font = '600 12px "Baloo 2", sans-serif';
+        ctx.fillText('masih kosong', 20, L.railY + 134);
+      }
+      /* pesan singkat */
+      if (G.msgT > 0 && G.msg) {
+        ctx.fillStyle = '#FCA5A5'; ctx.font = '800 13px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(G.msg, 12, L.railY + 168);
+      }
+      /* tombol ANTAR */
+      var can = !!(c && c.state === 'seated' && trayMatches(c));
+      ctx.fillStyle = can ? '#F97316' : '#57534E';
+      rr(BTN.antar.x, BTN.antar.y, BTN.antar.w, BTN.antar.h, 12); ctx.fill();
+      if (can) { ctx.fillStyle = '#C2410C'; rr(BTN.antar.x, BTN.antar.y + BTN.antar.h - 8, BTN.antar.w, 8, 4); ctx.fill(); }
+      ctx.fillStyle = can ? '#FFFFFF' : '#A8A29E';
+      ctx.font = '800 21px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('ANTAR', BTN.antar.x + BTN.antar.w / 2, BTN.antar.y + 32);
+      ctx.font = '600 10.5px "Baloo 2", sans-serif';
+      ctx.fillText(can ? 'sudah pas, antar!' : 'belum pas', BTN.antar.x + BTN.antar.w / 2, BTN.antar.y + 50);
+    }
+    function drawParticlesAndTexts() {
+      coins.forEach(function (c) {
+        if (!c.alive) return;
+        ctx.fillStyle = '#FBBF24'; circle(c.x, c.y, 6); ctx.fill();
+        ctx.strokeStyle = '#B45309'; ctx.lineWidth = 1.5; circle(c.x, c.y, 6); ctx.stroke();
+        ctx.fillStyle = '#B45309'; ctx.font = '800 7px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Rp', c.x, c.y + 2.5);
+      });
+      texts.forEach(function (t) {
+        if (!t.alive) return;
+        var a = clamp(1 - (t.t / t.dur - 0.6) / 0.4, 0, 1);
+        ctx.globalAlpha = a;
+        ctx.font = '800 ' + t.size + 'px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,247,237,.9)';
+        ctx.strokeText(t.str, t.x, t.y);
+        ctx.fillStyle = t.color; ctx.fillText(t.str, t.x, t.y);
+        ctx.globalAlpha = 1;
+      });
+    }
+    function drawPlayScene() {
+      ctx.save();
+      if (G.shakeT > 0) ctx.translate(rnd(-1, 1) * 6 * G.shakeT, rnd(-1, 1) * 5 * G.shakeT);
+      drawWall();
+      /* kursi kosong dulu, lalu pelanggan */
+      for (var i = 0; i < chairCount(); i++) {
+        var occupied = G.customers.some(function (c) { return c.chair === i && c.state !== 'leave'; });
+        if (!occupied) {
+          var cx = chairX(i);
+          ctx.fillStyle = '#B07D3C';
+          rr(cx - 30, L.chairY - 44, 8, 52, 3); ctx.fill();
+          rr(cx + 22, L.chairY - 44, 8, 52, 3); ctx.fill();
+          ctx.fillStyle = '#96682E'; rr(cx - 34, L.chairY - 6, 68, 10, 4); ctx.fill();
+          rr(cx - 34, L.chairY + 4, 8, 26, 3); ctx.fill();
+          rr(cx + 26, L.chairY + 4, 8, 26, 3); ctx.fill();
+          ctx.fillStyle = 'rgba(120,53,15,.55)'; ctx.font = '600 10px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('kosong', cx, L.chairY + 24);
+        }
+      }
+      G.customers.forEach(function (c) { drawCustomer(c); });
+      G.customers.forEach(function (c) { drawBubble(c); });
+      drawCounterAndEtalase();
+      drawRail();
+      drawParticlesAndTexts();
+      ctx.restore();
+      drawHUD();
+      /* kartu transisi hari */
+      if (G.cardT > 0 && G.state === 'PLAYING') {
+        ctx.fillStyle = 'rgba(41,24,10,.55)'; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#FFF7ED'; rr(60, 300, 300, 130, 16); ctx.fill();
+        ctx.fillStyle = '#7C2D12'; ctx.font = '800 34px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('HARI ' + G.day, W / 2, 352);
+        ctx.fillStyle = '#B45309'; ctx.font = '700 17px "Baloo 2", sans-serif';
+        ctx.fillText('Target ' + fmt(DAY_TARGET[G.day]), W / 2, 384);
+        ctx.fillStyle = '#57534E'; ctx.font = '600 13px "Baloo 2", sans-serif';
+        ctx.fillText(G.day === 1 ? 'Siap-siap, pelanggan mulai berdatangan!' : (G.day === 2 ? 'Hari ini lebih ramai. Semangat, Juragan!' : 'Hari terakhir! Gas pol, Juragan!'), W / 2, 408);
+      }
+    }
+
+    /* ---------- screens ---------- */
+    var BTN2 = {
+      mulai:  { x: 110, y: 566, w: 200, h: 58 },
+      lanjutShop: { x: 85, y: 640, w: 250, h: 56 },
+      mainLagi:   { x: 110, y: 600, w: 200, h: 56 },
+      pauseLanjut: { x: 110, y: 360, w: 200, h: 54 },
+      pauseUlang:  { x: 110, y: 428, w: 200, h: 54 }
+    };
+    function bigButton(r, label, sub, color) {
+      ctx.fillStyle = color; rr(r.x, r.y, r.w, r.h, 14); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.18)'; rr(r.x, r.y + r.h - 9, r.w, 9, 5); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center';
+      ctx.font = '800 23px "Baloo 2", sans-serif';
+      ctx.fillText(label, r.x + r.w / 2, r.y + (sub ? 30 : r.h / 2 + 8));
+      if (sub) { ctx.font = '600 12px "Baloo 2", sans-serif'; ctx.fillText(sub, r.x + r.w / 2, r.y + 48); }
+    }
+    function drawMenuBackdrop() {
+      ctx.fillStyle = '#FFF3D6'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#1E7A4C'; ctx.fillRect(0, 470, W, 130);
+      ctx.fillStyle = '#14532D'; ctx.fillRect(0, 470, W, 22);
+      for (var i = 0; i < 6; i++) {
+        drawDishIcon(DISHES[i * 2].id, 45 + i * 66, 540, 24);
+      }
+      ctx.fillStyle = '#8B5E34'; ctx.fillRect(0, 600, W, 140);
+      ctx.fillStyle = '#6D4525'; ctx.fillRect(0, 600, W, 6);
+    }
+    function drawMenu() {
+      drawMenuBackdrop();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F97316'; ctx.font = '800 74px "Baloo 2", sans-serif';
+      ctx.fillText('WARTEG!', W / 2, 128);
+      ctx.fillStyle = '#7C2D12'; ctx.font = '800 25px "Baloo 2", sans-serif';
+      ctx.fillText('Juragan Warteg', W / 2, 166);
+      ctx.fillStyle = '#57534E'; ctx.font = '600 14.5px "Baloo 2", sans-serif';
+      ctx.fillText('Kelola wartegmu, layani pelanggan secepat kilat!', W / 2, 196);
+      /* piring contoh */
+      drawDishIcon('nasi', 148, 246, 30);
+      drawDishIcon('ayam', 210, 246, 30);
+      drawDishIcon('esteh', 272, 246, 30);
+      /* cara main */
+      ctx.fillStyle = '#FFFFFF'; rr(40, 296, 340, 158, 14); ctx.fill();
+      ctx.strokeStyle = '#E7D9B4'; ctx.lineWidth = 2; rr(40, 296, 340, 158, 14); ctx.stroke();
+      ctx.fillStyle = '#7C2D12'; ctx.font = '800 16px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('Cara Main', 60, 326);
+      ctx.fillStyle = '#44403C'; ctx.font = '600 13px "Baloo 2", sans-serif';
+      var lines = [
+        '1. Ketuk pelanggan untuk melihat pesanannya.',
+        '2. Ketuk lauk di etalase, taruh di nampan.',
+        '3. Kalau isi nampan sudah pas, ketuk ANTAR.',
+        '4. Pelanggan kelamaan menunggu bisa kabur!',
+        '5. Capai target pendapatan 3 hari beruntun.'
+      ];
+      lines.forEach(function (s, i) { ctx.fillText(s, 60, 352 + i * 21); });
+      bigButton(BTN2.mulai, 'MULAI', 'buka warteg hari ini', '#F97316');
+      ctx.fillStyle = '#FFF7ED'; ctx.font = '700 14px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      if (G.high > 0) ctx.fillText('Rekor pendapatan: ' + fmt(G.high), W / 2, 662);
+      else ctx.fillText('Belum ada rekor. Jadilah juragan pertama!', W / 2, 662);
+      ctx.fillStyle = '#D6C08A'; ctx.font = '600 11.5px "Baloo 2", sans-serif';
+      ctx.fillText('Keyboard: 1-0 lauk • Q/W/E/R kursi • Enter antar • P jeda', W / 2, 706);
+    }
+    function drawUpgradeIcon(id, cx, cy) {
+      if (id === 'kipas') {
+        ctx.strokeStyle = '#475569'; ctx.lineWidth = 3;
+        circle(cx, cy, 20); ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        for (var i = 0; i < 3; i++) {
+          var a = G.time * 6 + i * Math.PI * 2 / 3;
+          ctx.beginPath();
+          ctx.ellipse(cx + Math.cos(a) * 9, cy + Math.sin(a) * 9, 9, 5, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#475569'; circle(cx, cy, 4); ctx.fill();
+      } else if (id === 'kursi') {
+        ctx.fillStyle = '#A16207';
+        rr(cx - 18, cy - 20, 6, 26, 3); ctx.fill();
+        rr(cx + 12, cy - 20, 6, 26, 3); ctx.fill();
+        ctx.fillStyle = '#8B5E34'; rr(cx - 21, cy + 4, 42, 7, 3); ctx.fill();
+        rr(cx - 21, cy + 11, 6, 14, 2); ctx.fill();
+        rr(cx + 15, cy + 11, 6, 14, 2); ctx.fill();
+      } else {
+        ctx.fillStyle = '#BAE6FD'; rr(cx - 20, cy - 18, 40, 30, 4); ctx.fill();
+        ctx.strokeStyle = '#0284C7'; ctx.lineWidth = 2.5; rr(cx - 20, cy - 18, 40, 30, 4); ctx.stroke();
+        drawDishIcon('ayam', cx - 8, cy - 3, 8);
+        drawDishIcon('telor', cx + 9, cy - 3, 8);
+        ctx.fillStyle = '#0284C7'; rr(cx - 22, cy + 12, 44, 6, 3); ctx.fill();
+      }
+    }
+    function shopCardRect(i) { return { x: 30, y: 196 + i * 138, w: 360, h: 122 }; }
+    function shopBuyRect(i) { var r = shopCardRect(i); return { x: r.x + r.w - 116, y: r.y + r.h - 52, w: 100, h: 40 }; }
+    function drawShop() {
+      ctx.fillStyle = '#FFF3D6'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#1E7A4C'; ctx.fillRect(0, 0, W, 120);
+      ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center';
+      ctx.font = '800 30px "Baloo 2", sans-serif';
+      ctx.fillText('HARI ' + G.day + ' SELESAI!', W / 2, 48);
+      ctx.font = '600 15px "Baloo 2", sans-serif'; ctx.fillStyle = '#BBF7D0';
+      ctx.fillText('Mantap, laris manis! Pendapatan hari ini ' + fmt(G.dayMoney), W / 2, 76);
+      ctx.fillStyle = '#FDE68A'; ctx.font = '800 17px "Baloo 2", sans-serif';
+      ctx.fillText('Koin kamu: ' + fmt(G.wallet), W / 2, 104);
+      ctx.fillStyle = '#7C2D12'; ctx.font = '800 19px "Baloo 2", sans-serif';
+      ctx.fillText('TOKO JURAGAN', W / 2, 152);
+      ctx.fillStyle = '#78716C'; ctx.font = '600 13px "Baloo 2", sans-serif';
+      ctx.fillText('Belanja dulu sebelum hari ' + (G.day + 1) + ' dimulai (boleh dilewati).', W / 2, 174);
+      UPGRADES.forEach(function (u, i) {
+        var r = shopCardRect(i);
+        ctx.fillStyle = '#FFFFFF'; rr(r.x, r.y, r.w, r.h, 14); ctx.fill();
+        ctx.strokeStyle = '#E7D9B4'; ctx.lineWidth = 2; rr(r.x, r.y, r.w, r.h, 14); ctx.stroke();
+        drawUpgradeIcon(u.id, r.x + 44, r.y + 48);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#292524'; ctx.font = '800 17px "Baloo 2", sans-serif';
+        ctx.fillText(u.name, r.x + 82, r.y + 32);
+        ctx.fillStyle = '#B45309'; ctx.font = '800 14px "Baloo 2", sans-serif';
+        ctx.fillText(fmt(u.price), r.x + 82, r.y + 55);
+        ctx.fillStyle = '#57534E'; ctx.font = '600 12.5px "Baloo 2", sans-serif';
+        var words = u.desc.split(' '), line = '', ly = r.y + 76;
+        words.forEach(function (wd) {
+          if ((line + ' ' + wd).length > 25 && line) { ctx.fillText(line, r.x + 82, ly); ly += 16; line = wd; }
+          else line = line ? line + ' ' + wd : wd;
+        });
+        if (line) ctx.fillText(line, r.x + 82, ly);
+        var b = shopBuyRect(i), owned = G.upgrades[u.id], afford = G.wallet >= u.price;
+        ctx.fillStyle = owned ? '#A8A29E' : (afford ? '#F97316' : '#D6D3D1');
+        rr(b.x, b.y, b.w, b.h, 10); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.font = '800 15px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(owned ? 'DIMILIKI' : 'BELI', b.x + b.w / 2, b.y + 26);
+      });
+      bigButton(BTN2.lanjutShop, 'LANJUT HARI ' + (G.day + 1), 'target ' + fmt(DAY_TARGET[G.day + 1]), '#1E7A4C');
+    }
+    function drawStats(y0) {
+      var rows = [
+        ['Pelanggan terlayani', String(G.served)],
+        ['Pelanggan kabur', String(G.leftAngry)],
+        ['Kombo tertinggi', 'x' + G.maxCombo],
+        ['Total pendapatan', fmt(G.totalMoney)],
+        ['Rekor pendapatan', fmt(G.high)]
+      ];
+      ctx.fillStyle = '#FFFFFF'; rr(55, y0, 310, rows.length * 34 + 22, 14); ctx.fill();
+      ctx.strokeStyle = '#E7D9B4'; ctx.lineWidth = 2; rr(55, y0, 310, rows.length * 34 + 22, 14); ctx.stroke();
+      rows.forEach(function (r, i) {
+        var y = y0 + 38 + i * 34;
+        ctx.fillStyle = '#57534E'; ctx.font = '600 14.5px "Baloo 2", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(r[0], 78, y);
+        ctx.fillStyle = '#7C2D12'; ctx.font = '800 15px "Baloo 2", sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText(r[1], 342, y);
+      });
+      return y0 + rows.length * 34 + 22;
+    }
+    function drawEnd(win) {
+      ctx.fillStyle = win ? '#FFF3D6' : '#F5E9CF'; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      if (win) {
+        drawDishIcon('nasi', 120, 120, 34);
+        drawDishIcon('ayam', 210, 108, 38);
+        drawDishIcon('esteh', 300, 120, 34);
+        ctx.fillStyle = '#F97316'; ctx.font = '800 40px "Baloo 2", sans-serif';
+        ctx.fillText('JURAGAN WARTEG', W / 2, 226);
+        ctx.fillText('SEJATI!', W / 2, 272);
+        ctx.fillStyle = '#1E7A4C'; ctx.font = '700 17px "Baloo 2", sans-serif';
+        ctx.fillText('Mantap, laris manis! Semua target tercapai.', W / 2, 306);
+        ctx.fillStyle = '#57534E'; ctx.font = '600 14px "Baloo 2", sans-serif';
+        ctx.fillText('Wartegmu resmi jadi langganan satu kampung.', W / 2, 330);
+      } else {
+        ctx.fillStyle = '#7C2D12'; ctx.font = '800 42px "Baloo 2", sans-serif';
+        ctx.fillText('WARTEG TUTUP', W / 2, 190);
+        ctx.fillStyle = '#57534E'; ctx.font = '600 15.5px "Baloo 2", sans-serif';
+        if (G.overReason === 'hearts') {
+          ctx.fillText('Tiga pelanggan kabur di hari ' + G.day + '.', W / 2, 232);
+          ctx.fillText('Waduh, kabur tuh pelanggan! Juragan menyerah dulu.', W / 2, 256);
+        } else {
+          ctx.fillText('Target hari ' + G.day + ' (' + fmt(DAY_TARGET[G.day]) + ') tidak tercapai.', W / 2, 232);
+          ctx.fillText('Pendapatan hari ini cuma ' + fmt(G.dayMoney) + '.', W / 2, 256);
+        }
+        ctx.fillText('Besok buka lagi, jangan menyerah!', W / 2, 292);
+      }
+      drawStats(win ? 356 : 322);
+      bigButton(BTN2.mainLagi, 'MAIN LAGI', 'mulai dari hari 1', '#F97316');
+    }
+    function drawPause() {
+      drawPlayScene();
+      ctx.fillStyle = 'rgba(28,18,8,.62)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#FFF7ED'; rr(60, 268, 300, 262, 16); ctx.fill();
+      ctx.fillStyle = '#7C2D12'; ctx.font = '800 32px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('JEDA', W / 2, 322);
+      ctx.fillStyle = '#78716C'; ctx.font = '600 13.5px "Baloo 2", sans-serif';
+      ctx.fillText('Warteg istirahat sebentar…', W / 2, 348);
+      bigButton(BTN2.pauseLanjut, 'LANJUT', null, '#1E7A4C');
+      bigButton(BTN2.pauseUlang, 'ULANG HARI', null, '#F97316');
+    }
+    function render() {
+      ctx.clearRect(0, 0, W, H);
+      if (G.state === 'MENU') drawMenu();
+      else if (G.state === 'PLAYING') drawPlayScene();
+      else if (G.state === 'PAUSED') drawPause();
+      else if (G.state === 'SHOP') drawShop();
+      else if (G.state === 'GAME_OVER') drawEnd(false);
+      else if (G.state === 'WIN') drawEnd(true);
+    }
+
+    /* ---------- input ---------- */
+    function toLogical(e) {
+      var r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+    }
+    function onTap(x, y) {
+      audio();
+      if (G.state === 'MENU') {
+        if (inRect(x, y, BTN2.mulai)) { SFX.click(); resetRun(); startDay(1); }
+        return;
+      }
+      if (G.state === 'SHOP') {
+        for (var i = 0; i < UPGRADES.length; i++) {
+          var u = UPGRADES[i];
+          if (inRect(x, y, shopBuyRect(i)) && !G.upgrades[u.id]) {
+            if (G.wallet >= u.price) {
+              G.wallet -= u.price; G.upgrades[u.id] = true; SFX.buy();
+              spawnText(W / 2, shopCardRect(i).y + 60, u.name + ' terbeli!', '#1E7A4C', 16);
+            } else { SFX.buzz(); }
+            return;
+          }
+        }
+        if (inRect(x, y, BTN2.lanjutShop)) { SFX.click(); startDay(G.day + 1); }
+        return;
+      }
+      if (G.state === 'GAME_OVER' || G.state === 'WIN') {
+        if (inRect(x, y, BTN2.mainLagi)) { SFX.click(); resetRun(); startDay(1); }
+        return;
+      }
+      if (G.state === 'PAUSED') {
+        if (inRect(x, y, BTN2.pauseLanjut)) { SFX.click(); G.state = 'PLAYING'; }
+        else if (inRect(x, y, BTN2.pauseUlang)) { SFX.click(); startDay(G.day); }
+        return;
+      }
+      /* PLAYING */
+      if (G.cardT > 0) return;
+      if (inRect(x, y, BTN.pause)) { SFX.click(); G.state = 'PAUSED'; return; }
+      if (inRect(x, y, BTN.mute)) { G.muted = !G.muted; if (!G.muted) SFX.click(); return; }
+      if (inRect(x, y, BTN.antar)) { tryServeSelected(); return; }
+      /* pelanggan */
+      for (var ci = 0; ci < G.customers.length; ci++) {
+        var c = G.customers[ci];
+        if (c.state !== 'seated') continue;
+        var bx = { x: c.x - 36, y: L.headY - 122, w: 72, h: 168 };
+        if (inRect(x, y, bx)) {
+          if (G.selected === c) {
+            if (trayMatches(c)) serveCustomer(c);
+            else if (c.tray.length) { G.ticketShakeT = 0.4; SFX.buzz(); showMsg('Belum pas! Cek lagi pesanannya.'); }
+            else SFX.click();
+          } else selectCustomer(c);
+          return;
+        }
+      }
+      /* lauk di nampan (buang) */
+      var sel = G.selected;
+      if (sel && sel.state === 'seated') {
+        for (var ti = 0; ti < sel.tray.length; ti++) {
+          var tr = { x: 34 + ti * 33 - 16, y: L.railY + 129 - 16, w: 32, h: 32 };
+          if (inRect(x, y, tr)) { sel.tray.splice(ti, 1); SFX.click(); return; }
+        }
+      }
+      /* etalase */
+      for (var di = 0; di < DISHES.length; di++) {
+        if (inRect(x, y, cellRect(di))) { addDish(DISHES[di].id); return; }
+      }
+    }
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      var p = toLogical(e);
+      onTap(p.x, p.y);
+    });
+    window.addEventListener('keydown', function (e) {
+      var k = e.key;
+      if (G.state === 'PLAYING') {
+        if (k === 'p' || k === 'P' || k === 'Escape') { G.state = 'PAUSED'; e.preventDefault(); return; }
+        if (k === 'Enter' || k === ' ') { tryServeSelected(); e.preventDefault(); return; }
+        var chairs = ['q', 'w', 'e', 'r'], ci = chairs.indexOf(k.toLowerCase());
+        if (ci >= 0) {
+          var c = null;
+          G.customers.forEach(function (cu) { if (cu.chair === ci && cu.state === 'seated') c = cu; });
+          if (c) selectCustomer(c);
+          return;
+        }
+        for (var i = 0; i < DISHES.length; i++) {
+          if (DISHES[i].key === k) { addDish(DISHES[i].id); return; }
+        }
+      } else if (G.state === 'PAUSED' && (k === 'p' || k === 'P' || k === 'Escape' || k === 'Enter')) {
+        G.state = 'PLAYING'; e.preventDefault();
+      } else if (G.state === 'MENU' && (k === 'Enter' || k === ' ')) {
+        resetRun(); startDay(1); e.preventDefault();
+      } else if (G.state === 'SHOP' && k === 'Enter') {
+        startDay(G.day + 1); e.preventDefault();
+      } else if ((G.state === 'GAME_OVER' || G.state === 'WIN') && k === 'Enter') {
+        resetRun(); startDay(1); e.preventDefault();
+      }
+    });
+
+    /* ---------- scaling + loop ---------- */
+    function fit() {
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      /* ukuran tampil diatur CSS (min(100vw, 56.756vh)) agar tidak pernah melebar keluar layar */
+    }
+    window.addEventListener('resize', fit);
+    fit();
+    var last = 0;
+    function frame(ts) {
+      var dt = Math.min((ts - last) / 1000 || 0, 0.05);
+      last = ts;
+      update(dt);
+      render();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>
